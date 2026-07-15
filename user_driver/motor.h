@@ -34,5 +34,7 @@ void motor_set_direction(uint8_t direction, uint8_t motor_id);
 void motor_set_target_speed(float speed_m_s, uint8_t motor_id);
 void MOTOR_PID_INST_IRQHandler(void);
 void speed_pid_reset(void);
-
+void encoder_init(void);
+void start_xunji(void);
+void stop_xunji(void);
 #endif // !PWM_H

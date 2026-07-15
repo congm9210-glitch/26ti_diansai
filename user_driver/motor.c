@@ -1,5 +1,6 @@
 #include "motor.h"
 #include "key.h"
+#include "delay.h"
 #include "HUIDU.h"
 
 #define PWMAB_PERIOD_COUNT 4000U//相当于ARR
@@ -9,9 +10,69 @@
 
 #define MOTOR_PID_FULL_INTEGRAL_ERROR 0.03f
 #define MOTOR_PID_STOP_INTEGRAL_ERROR 0.08f
-#define LINE_FOLLOW_BASE_SPEED_M_S 0.16f
+#define LINE_FOLLOW_BASE_SPEED_M_S 0.30f
 #define MOTOR_PID_INTEGRAL_LIMIT 0.30f//变速积分的参数
 
+static void motor_pid_reset(MotorPID_t *motor);
+
+void start_xunji(void)
+{
+    DL_GPIO_setPins(DC_MOTOR_STBY_PORT, DC_MOTOR_STBY_PIN);
+    speed_pid_reset();
+    huidu_pid_reset(&huidu_pid);
+
+    DL_GPIO_clearInterruptStatus(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN);
+    DL_GPIO_clearInterruptStatus(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN);
+    DL_Timer_clearInterruptStatus(MOTOR_PID_INST, DL_TIMER_INTERRUPT_LOAD_EVENT);
+    NVIC_ClearPendingIRQ(MOTOR_PID_INST_INT_IRQN);
+    NVIC_ClearPendingIRQ(DC_MOTOR_GPIOB_INT_IRQN);
+
+    DL_Timer_startCounter(PWMAB_INST);
+    DL_Timer_startCounter(MOTOR_PID_INST);
+    NVIC_EnableIRQ(DC_MOTOR_GPIOB_INT_IRQN);
+    NVIC_EnableIRQ(MOTOR_PID_INST_INT_IRQN);
+}
+void stop_xunji(void)
+{
+    NVIC_DisableIRQ(MOTOR_PID_INST_INT_IRQN);
+    NVIC_DisableIRQ(DC_MOTOR_GPIOB_INT_IRQN);
+    DL_Timer_stopCounter(MOTOR_PID_INST);
+    speed_pid_reset();
+    huidu_pid_reset(&huidu_pid);
+    DL_GPIO_clearPins(DC_MOTOR_STBY_PORT, DC_MOTOR_STBY_PIN);
+
+    DL_GPIO_clearInterruptStatus(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN);
+    DL_GPIO_clearInterruptStatus(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN);
+    DL_Timer_clearInterruptStatus(MOTOR_PID_INST, DL_TIMER_INTERRUPT_LOAD_EVENT);
+    NVIC_ClearPendingIRQ(MOTOR_PID_INST_INT_IRQN);
+    NVIC_ClearPendingIRQ(DC_MOTOR_GPIOB_INT_IRQN);
+}
+
+void encoder_init(void)
+{
+       DL_GPIO_initDigitalInputFeatures(DC_MOTOR_AA_IOMUX,
+        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
+        DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
+    DL_GPIO_initDigitalInputFeatures(DC_MOTOR_AB_IOMUX,
+        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
+        DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
+    DL_GPIO_initDigitalInputFeatures(DC_MOTOR_BA_IOMUX,
+        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
+        DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
+    DL_GPIO_initDigitalInputFeatures(DC_MOTOR_BB_IOMUX,
+        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
+        DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
+    //加上滤波器，防止抖动
+    DL_GPIO_setUpperPinsInputFilter(GPIOA,
+        DL_GPIO_PIN_21_INPUT_FILTER_8_CYCLES |
+            DL_GPIO_PIN_22_INPUT_FILTER_8_CYCLES);
+    DL_GPIO_setUpperPinsInputFilter(GPIOB,
+        DL_GPIO_PIN_24_INPUT_FILTER_8_CYCLES |
+            DL_GPIO_PIN_20_INPUT_FILTER_8_CYCLES);
+    //清除中断残留;
+    DL_GPIO_clearInterruptStatus(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN);
+    DL_GPIO_clearInterruptStatus(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN);
+}
 MotorPID_t motor_A = {
     .motor_id = 1U,
     .kp = 200.0f,
@@ -60,19 +121,16 @@ void motor_init(uint8_t motor_id) {
     DL_GPIO_setPins(DC_MOTOR_STBY_PORT, DC_MOTOR_STBY_PIN);
     if(motor_id == 1) {
         DL_Timer_startCounter(PWMAB_INST);
-        DL_GPIO_clearPins(DC_MOTOR_AIN1_PORT, DC_MOTOR_AIN1_PIN);
-        DL_GPIO_setPins(DC_MOTOR_AIN2_PORT, DC_MOTOR_AIN2_PIN);
+        motor_set_direction(0, motor_id);
         set_PWM_duty_cycle(0, motor_id); // Start with 0% duty cycle
     }
     else if(motor_id == 2) {
         // Initialize for motor 2 if needed
         DL_Timer_startCounter(PWMAB_INST);
-        DL_GPIO_clearPins(DC_MOTOR_BIN1_PORT, DC_MOTOR_BIN1_PIN);
-        DL_GPIO_setPins(DC_MOTOR_BIN2_PORT, DC_MOTOR_BIN2_PIN);
+        motor_set_direction(1, motor_id);
         set_PWM_duty_cycle(0, motor_id); // Start with 0% duty cycle
     }
-    DL_Timer_startCounter(MOTOR_PID_INST);
-    NVIC_EnableIRQ(MOTOR_PID_INST_INT_IRQN);
+    speed_pid_reset();
 }
 //0正转 1反转 可能不准啊
 void motor_set_direction(uint8_t direction, uint8_t motor_id) {
@@ -110,6 +168,8 @@ void motor_set_target_speed(float speed_m_s, uint8_t motor_id)
 static void motor_pid_reset(MotorPID_t *motor)
 {
     motor->target_speed = 0.0f;
+    motor->speed_raw = 0.0f;
+    motor->speed = 0.0f;
     motor->error = 0.0f;
     motor->error_integral = 0.0f;
     motor->integral_weight = 0.0f;
@@ -183,6 +243,7 @@ static void motor_speed_pid_calculate(MotorPID_t *motor)
 
 void MOTOR_PID_INST_IRQHandler(void)
 {
+    static float last_speed_delta = 0;
     switch (DL_Timer_getPendingInterrupt(MOTOR_PID_INST)) {
     case DL_TIMER_IIDX_LOAD: {
         float base_speed = LINE_FOLLOW_BASE_SPEED_M_S;
@@ -195,9 +256,10 @@ void MOTOR_PID_INST_IRQHandler(void)
         // 读取灰度并计算巡线外环
         speed_delta = huidu_pid_calculate(&huidu_pid);
 
-        if (huidu_pid.line_lost != 0U) {
-            speed_pid_reset();
-            break;
+        if (huidu_pid.line_lost == 0U) {
+            last_speed_delta = speed_delta;
+        } else {
+            speed_delta = last_speed_delta;
         }
 
         // 输出转换为两轮目标速度

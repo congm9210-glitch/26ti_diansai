@@ -8,9 +8,9 @@ static const int8_t huidu_weights[8] = {
 };
 
 HuiduPID_t huidu_pid = {
-    .kp = 0.015f,
-    .ki = 0.0f,
-    .kd = 0.001f,
+    .kp = 0.018f,
+    .ki = 0.008f,
+    .kd = 0.0006f,
     .output_limit = 0.06f
 };
 
@@ -42,6 +42,7 @@ float huidu_pid_calculate(HuiduPID_t *pid)
     uint8_t i;
     int16_t weight_sum = 0;
     uint8_t sensor_state;
+    float derivative = 0.0f;
 
     if (pid == 0) {
         return 0.0f;
@@ -63,16 +64,9 @@ float huidu_pid_calculate(HuiduPID_t *pid)
         pid->position = (float) weight_sum / (float) pid->active_count;
         pid->error = -pid->position;
         pid->error_integral += pid->error * HUIDU_SAMPLE_TIME_S;
+        derivative = (pid->error - pid->last_error) / HUIDU_SAMPLE_TIME_S;
     } else {
         pid->line_lost = 1;
-
-        if (pid->last_error > 0.0f) {
-            pid->error = 7.0f;
-        } else if (pid->last_error < 0.0f) {
-            pid->error = -7.0f;
-        } else {
-            pid->error = 0.0f;
-        }
     }
 
     if (pid->error_integral > HUIDU_INTEGRAL_LIMIT) {
@@ -83,8 +77,7 @@ float huidu_pid_calculate(HuiduPID_t *pid)
 
     pid->output = pid->kp * pid->error +
         pid->ki * pid->error_integral +
-        pid->kd * ((pid->error - pid->last_error) /
-            HUIDU_SAMPLE_TIME_S);
+        pid->kd * derivative;
 
     if (pid->output > pid->output_limit) {
         pid->output = pid->output_limit;
@@ -92,7 +85,9 @@ float huidu_pid_calculate(HuiduPID_t *pid)
         pid->output = -pid->output_limit;
     }
 
-    pid->last_error = pid->error;
+    if (pid->line_lost == 0U) {
+        pid->last_error = pid->error;
+    }
     return pid->output;
 }
 

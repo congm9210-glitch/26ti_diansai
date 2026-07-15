@@ -33,50 +33,28 @@
 #include "ti_msp_dl_config.h"
 #include "delay.h"
 #include "oled.h"
-#include "uart.h"
 #include "key.h"
-#include <stdio.h>
+#include "menu.h"
 #include "motor.h"
-#include "HUIDU.h"
 
-#define LINE_FOLLOW_DISPLAY_MS       100U
-#define MOTOR_A_FORWARD_DIRECTION    0U
-#define MOTOR_B_FORWARD_DIRECTION    1U
 
-volatile int8_t flag = 0;
 
 int main(void)
-    {
+              {
+    int8_t menu;
+
     SYSCFG_DL_init();
-    DL_GPIO_initDigitalInputFeatures(DC_MOTOR_AA_IOMUX,
-        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
-        DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
-    DL_GPIO_initDigitalInputFeatures(DC_MOTOR_AB_IOMUX,
-        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
-        DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
-    DL_GPIO_initDigitalInputFeatures(DC_MOTOR_BA_IOMUX,
-        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
-        DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
-    DL_GPIO_initDigitalInputFeatures(DC_MOTOR_BB_IOMUX,
-        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
-        DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
-    //给按键和编码器的输入引脚加上滤波器，防止抖动
-    DL_GPIO_setUpperPinsInputFilter(GPIOA,
-        DL_GPIO_PIN_21_INPUT_FILTER_8_CYCLES |
-            DL_GPIO_PIN_22_INPUT_FILTER_8_CYCLES);
-    DL_GPIO_setUpperPinsInputFilter(GPIOB,
-        DL_GPIO_PIN_24_INPUT_FILTER_8_CYCLES |
-            DL_GPIO_PIN_20_INPUT_FILTER_8_CYCLES);
-    //清除中断残留
-    DL_GPIO_clearInterruptStatus(KEY_PORT, KEY_key1_PIN | KEY_key2_PIN | KEY_key3_PIN);
-    DL_GPIO_clearInterruptStatus(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN);
-    DL_GPIO_clearInterruptStatus(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN);
+    key_init();
+    encoder_init();
+    motor_init(1);
+    motor_init(2);
+    stop_xunji();
+    NVIC_SetPriority(DC_MOTOR_GPIOB_INT_IRQN, 0U);
     //设置中断优先级 编码器的中断优先级高于按键的
     NVIC_SetPriority(GPIO_MULTIPLE_GPIOA_INT_IRQN, 0U);//按键和编码器的中断优先级
     NVIC_SetPriority(MOTOR_PID_INST_INT_IRQN, 1U);//速度环的中断优先级
     //使能中断
     NVIC_EnableIRQ(GPIO_MULTIPLE_GPIOA_INT_IRQN);
-    NVIC_EnableIRQ(DC_MOTOR_GPIOB_INT_IRQN);
 
     OLED_Init();
     OLED_ColorTurn(0);
@@ -87,33 +65,30 @@ int main(void)
     delay_ms(500U);
 
     /* Start both speed loops and the 20 ms line-following loop from rest. */
-    DL_Timer_stopCounter(MOTOR_PID_INST);
-    DL_Timer_clearInterruptStatus(MOTOR_PID_INST,DL_TIMER_INTERRUPT_LOAD_EVENT);
-    
-    huidu_pid_reset(&huidu_pid);
-    speed_pid_reset();
-    motor_init(1U);
-    motor_init(2U);
-    motor_set_direction(MOTOR_A_FORWARD_DIRECTION, 1U);
-    motor_set_direction(MOTOR_B_FORWARD_DIRECTION, 2U);
-
-    while (1) 
-    {
-        int32_t speed_A_mm_s = (int32_t) (motor_A.speed * 1000.0f);
-        int32_t speed_B_mm_s = (int32_t) (motor_B.speed * 1000.0f);
-        int32_t position_tenths = (int32_t) (huidu_pid.position * 10.0f);
-        char line[20];
-
+    while (1) {
+        menu = menu1();
+        if(menu == 1)
+        {
+            menu_xunji();
+        }
         OLED_Clear();
-        snprintf(line, sizeof(line), "A:%ld B:%ld",
-            (long) speed_A_mm_s, (long) speed_B_mm_s);
-        OLED_ShowString(0, 0, (u8 *) line, 16);
-        snprintf(line, sizeof(line), "P:%ld S:%02X L:%u",
-            (long) position_tenths,
-            (unsigned int) huidu_pid.sensor_state,
-            (unsigned int) huidu_pid.line_lost);
-        OLED_ShowString(0, 16, (u8 *) line, 16);
+        switch (menu) {
+        case 1:
+            OLED_ShowString(0, 0, (u8 *) "SELECT MODE1", 16);
+            break;
+        case 2:
+            OLED_ShowString(0, 0, (u8 *) "SELECT MODE2", 16);
+            break;
+        case 3:
+            OLED_ShowString(0, 0, (u8 *) "SELECT MODE3", 16);
+            break;
+        case 4:
+            OLED_ShowString(0, 0, (u8 *) "SELECT MODE4", 16);
+            break;
+        default:
+            break;
+        }
         OLED_Refresh();
-        delay_ms(LINE_FOLLOW_DISPLAY_MS);
+        delay_ms(500U);
     }
 }
