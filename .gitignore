@@ -1,0 +1,17 @@
+# CCS build output
+Debug/
+Release/
+
+# Compiler and editor caches
+.clangd
+*.o
+*.d
+*.out
+*.map
+*.log
+*.tmp
+*.bak
+
+# OS-generated files
+Thumbs.db
+Desktop.ini
