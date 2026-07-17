@@ -24,9 +24,18 @@ typedef struct {
     volatile float ki;
     volatile float kd;
 } MotorPID_t;
+typedef enum
+{
+    NO_PID,
+    STRAIGHT_PID,
+    LINE_PID,
+    SPIN_PID,
+    ANGLE_PID
+}PID_STATE;
 
 extern MotorPID_t motor_A;
 extern MotorPID_t motor_B;
+extern volatile PID_STATE pid_state;
 
 void set_PWM_duty_cycle(float duty_cycle, uint8_t motor_id);
 void motor_init(uint8_t motor_id);  
@@ -35,6 +44,6 @@ void motor_set_target_speed(float speed_m_s, uint8_t motor_id);
 void MOTOR_PID_INST_IRQHandler(void);
 void speed_pid_reset(void);
 void encoder_init(void);
-void start_xunji(void);
+void start_car(void);
 void stop_xunji(void);
 #endif // !PWM_H

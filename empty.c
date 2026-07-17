@@ -36,8 +36,46 @@
 #include "key.h"
 #include "menu.h"
 #include "motor.h"
+#include "jy61p.h"
 
+static void OLED_ShowYaw(void)
+{
+    int16_t yaw_raw = jy61p_yaw_raw;
+    int32_t yaw_x100 = ((int32_t)yaw_raw * 18000L) / 32768L;
+    uint32_t yaw_abs;
+    uint8_t sign;
 
+    if (yaw_x100 < 0) {
+        sign = '-';
+        yaw_abs = (uint32_t)(-yaw_x100);
+    } else {
+        sign = '+';
+        yaw_abs = (uint32_t)yaw_x100;
+    }
+
+    OLED_ShowString(0, 0, (u8 *)"YAW:", 16);
+    OLED_ShowChar(32, 0, sign, 16);
+    OLED_ShowNum(40, 0, yaw_abs / 100U, 3, 16);
+    OLED_ShowChar(64, 0, '.', 16);
+    OLED_ShowNum(72, 0, yaw_abs % 100U, 2, 16);
+    OLED_Refresh();
+}
+
+static void menu_yaw_debug(void)
+{
+    key_reset();
+    OLED_Clear();
+
+    while (1) {
+        if (Key3 != 0) {
+            Key3 = 0;
+            return;
+        }
+
+        OLED_ShowYaw();
+        delay_ms(100U);
+    }
+}
 
 int main(void)
               {
@@ -54,6 +92,8 @@ int main(void)
     NVIC_SetPriority(GPIO_MULTIPLE_GPIOA_INT_IRQN, 0U);//按键和编码器的中断优先级
     NVIC_SetPriority(MOTOR_PID_INST_INT_IRQN, 1U);//速度环的中断优先级
     //使能中断
+    NVIC_ClearPendingIRQ(UART_0_INST_INT_IRQN);
+    NVIC_EnableIRQ(UART_0_INST_INT_IRQN);
     NVIC_EnableIRQ(GPIO_MULTIPLE_GPIOA_INT_IRQN);
 
     OLED_Init();
@@ -63,32 +103,27 @@ int main(void)
     OLED_ShowString(0, 0, (u8 *) "Hello!", 16);
     OLED_Refresh();
     delay_ms(500U);
-
-    /* Start both speed loops and the 20 ms line-following loop from rest. */
     while (1) {
         menu = menu1();
-        if(menu == 1)
-        {
-            menu_xunji();
-        }
-        OLED_Clear();
         switch (menu) {
         case 1:
-            OLED_ShowString(0, 0, (u8 *) "SELECT MODE1", 16);
+            menu_first_question();
             break;
+
         case 2:
-            OLED_ShowString(0, 0, (u8 *) "SELECT MODE2", 16);
+            menu_second_question();
             break;
+
         case 3:
-            OLED_ShowString(0, 0, (u8 *) "SELECT MODE3", 16);
+            menu_yaw_debug();
             break;
-        case 4:
-            OLED_ShowString(0, 0, (u8 *) "SELECT MODE4", 16);
-            break;
+
         default:
+            OLED_Clear();
+            OLED_ShowString(0, 0, (u8 *) "NOT READY", 16);
+            OLED_Refresh();
+            delay_ms(500U);
             break;
         }
-        OLED_Refresh();
-        delay_ms(500U);
     }
 }

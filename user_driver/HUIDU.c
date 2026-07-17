@@ -2,6 +2,8 @@
 
 #define HUIDU_SAMPLE_TIME_S 0.02f
 #define HUIDU_INTEGRAL_LIMIT 10.0f
+#define HUIDU_LINE_LOST_CONFIRM_COUNT 14U
+#define HUIDU_LINE_SEEN_CONFIRM_COUNT 6U
 
 static const int8_t huidu_weights[8] = {
     -7, -5, -3, -1, 1, 3, 5, 7
@@ -11,7 +13,7 @@ HuiduPID_t huidu_pid = {
     .kp = 0.018f,
     .ki = 0.008f,
     .kd = 0.0006f,
-    .output_limit = 0.06f
+    .output_limit = 0.20f
 };
 
 static uint8_t get_huidu_state(GPIO_Regs *gpio, uint32_t pin)
@@ -61,12 +63,20 @@ float huidu_pid_calculate(HuiduPID_t *pid)
 
     if (pid->active_count != 0) {
         pid->line_lost = 0;
+        pid->line_lost_count = 0U;
+        pid->line_lost_confirmed = 0U;
         pid->position = (float) weight_sum / (float) pid->active_count;
         pid->error = -pid->position;
         pid->error_integral += pid->error * HUIDU_SAMPLE_TIME_S;
         derivative = (pid->error - pid->last_error) / HUIDU_SAMPLE_TIME_S;
     } else {
         pid->line_lost = 1;
+        if (pid->line_lost_count < HUIDU_LINE_LOST_CONFIRM_COUNT) {
+            pid->line_lost_count++;
+        }
+        if (pid->line_lost_count >= HUIDU_LINE_LOST_CONFIRM_COUNT) {
+            pid->line_lost_confirmed = 1U;
+        }
     }
 
     if (pid->error_integral > HUIDU_INTEGRAL_LIMIT) {
@@ -100,9 +110,42 @@ void huidu_pid_reset(HuiduPID_t *pid)
     pid->sensor_state = 0;
     pid->active_count = 0;
     pid->line_lost = 1;
+    pid->line_lost_count = 0U;
+    pid->line_lost_confirmed = 0U;
+    pid->line_seen_count = 0U;
+    pid->line_seen_confirmed = 0U;
     pid->position = 0.0f;
     pid->error = 0.0f;
     pid->error_integral = 0.0f;
     pid->last_error = 0.0f;
     pid->output = 0.0f;
+}
+
+void huidu_line_seen_update(HuiduPID_t *pid)
+{
+    if (pid == 0) {
+        return;
+    }
+
+    if (xunji() != 0U) {
+        if (pid->line_seen_count < HUIDU_LINE_SEEN_CONFIRM_COUNT) {
+            pid->line_seen_count++;
+        }
+        if (pid->line_seen_count >= HUIDU_LINE_SEEN_CONFIRM_COUNT) {
+            pid->line_seen_confirmed = 1U;
+        }
+    } else {
+        pid->line_seen_count = 0U;
+        pid->line_seen_confirmed = 0U;
+    }
+}
+
+void huidu_line_seen_reset(HuiduPID_t *pid)
+{
+    if (pid == 0) {
+        return;
+    }
+
+    pid->line_seen_count = 0U;
+    pid->line_seen_confirmed = 0U;
 }

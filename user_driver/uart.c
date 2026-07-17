@@ -1,4 +1,5 @@
 #include "uart.h"
+#include "jy61p.h"
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -32,7 +33,7 @@ void UART_0_INST_IRQHandler(void)
     case DL_UART_IIDX_RX:
     {
         uint8_t data = DL_UART_receiveData(UART_0_INST);
-        UART_send_char(UART_0_INST, data);
+        JY61P_ParseByte(data);
         break;
     }
 

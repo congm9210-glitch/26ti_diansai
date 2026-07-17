@@ -187,22 +187,22 @@ PWM1.ccp1PinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric5";
 
 SPI1.$name                              = "ICM";
 SPI1.chipSelect                         = ["1"];
-SPI1.sclkPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric6";
 SPI1.sclkPinConfig.direction            = scripting.forceWrite("OUTPUT");
 SPI1.sclkPinConfig.onlyInternalResistor = scripting.forceWrite(false);
 SPI1.sclkPinConfig.passedPeripheralType = scripting.forceWrite("Digital");
-SPI1.mosiPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric7";
+SPI1.sclkPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric6";
 SPI1.mosiPinConfig.direction            = scripting.forceWrite("OUTPUT");
 SPI1.mosiPinConfig.hideOutputInversion  = scripting.forceWrite(false);
 SPI1.mosiPinConfig.onlyInternalResistor = scripting.forceWrite(false);
 SPI1.mosiPinConfig.passedPeripheralType = scripting.forceWrite("Digital");
-SPI1.misoPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric8";
+SPI1.mosiPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric7";
 SPI1.misoPinConfig.onlyInternalResistor = scripting.forceWrite(false);
 SPI1.misoPinConfig.passedPeripheralType = scripting.forceWrite("Digital");
-SPI1.cs1PinConfig.$name                 = "ti_driverlib_gpio_GPIOPinGeneric10";
+SPI1.misoPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric8";
 SPI1.peripheral.sclkPin.$assign         = "PB18";
 SPI1.peripheral.misoPin.$assign         = "PB19";
 SPI1.peripheral.cs1Pin.$assign          = "PB6";
+SPI1.cs1PinConfig.$name                 = "ti_driverlib_gpio_GPIOPinGeneric10";
 
 SYSCTL.forceDefaultClkConfig = true;
 SYSCTL.clockTreeEn           = true;
@@ -222,8 +222,8 @@ TIMER1.interrupts        = ["LOAD"];
 TIMER1.interruptPriority = "1";
 
 UART1.$name                    = "UART_0";
-UART1.targetBaudRate           = 115200;
 UART1.enabledInterrupts        = ["RX"];
+UART1.interruptPriority        = "0";
 UART1.peripheral.rxPin.$assign = "PA31";
 UART1.peripheral.txPin.$assign = "PA28";
 UART1.txPinConfig.$name        = "ti_driverlib_gpio_GPIOPinGeneric2";

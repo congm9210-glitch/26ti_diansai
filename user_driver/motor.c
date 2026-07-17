@@ -2,6 +2,7 @@
 #include "key.h"
 #include "delay.h"
 #include "HUIDU.h"
+#include "jy61p.h"
 
 #define PWMAB_PERIOD_COUNT 4000U//相当于ARR
 #define MOTOR_SPEED_SAMPLE_TIME_S 0.02f//近中段的周期
@@ -10,12 +11,13 @@
 
 #define MOTOR_PID_FULL_INTEGRAL_ERROR 0.03f
 #define MOTOR_PID_STOP_INTEGRAL_ERROR 0.08f
-#define LINE_FOLLOW_BASE_SPEED_M_S 0.30f
+#define LINE_FOLLOW_BASE_SPEED_M_S 0.25f
 #define MOTOR_PID_INTEGRAL_LIMIT 0.30f//变速积分的参数
 
+volatile PID_STATE pid_state = NO_PID;
 static void motor_pid_reset(MotorPID_t *motor);
 
-void start_xunji(void)
+void start_car(void)
 {
     DL_GPIO_setPins(DC_MOTOR_STBY_PORT, DC_MOTOR_STBY_PIN);
     speed_pid_reset();
@@ -101,11 +103,30 @@ static MotorPID_t *motor_get_by_id(uint8_t motor_id)
 void set_PWM_duty_cycle(float duty_cycle, uint8_t motor_id) {
     uint32_t compare_value;
 
+    if ((motor_id != 1U) && (motor_id != 2U)) {
+        return;
+    }
+
     if (duty_cycle > 100.0f) {
         duty_cycle = 100.0f;
-    } else if (duty_cycle < 0.0f) {
-        duty_cycle = 0.0f;
-    }//占空比
+    } else if (duty_cycle < -100.0f) {
+        duty_cycle = -100.0f;
+    }
+
+    if (duty_cycle < 0.0f) {
+        duty_cycle = -duty_cycle;
+        if (motor_id == 1U) {
+            motor_set_direction(1U, 1U);
+        } else {
+            motor_set_direction(0U, 2U);
+        }
+    } else {
+        if (motor_id == 1U) {
+            motor_set_direction(0U, 1U);
+        } else {
+            motor_set_direction(1U, 2U);
+        }
+    }
 
     compare_value = (uint32_t) ((PWMAB_PERIOD_COUNT * duty_cycle) / 100.0f);
 
@@ -243,36 +264,83 @@ static void motor_speed_pid_calculate(MotorPID_t *motor)
 
 void MOTOR_PID_INST_IRQHandler(void)
 {
-    static float last_speed_delta = 0;
+    static float last_speed_delta = 0.0f;
+
     switch (DL_Timer_getPendingInterrupt(MOTOR_PID_INST)) {
     case DL_TIMER_IIDX_LOAD: {
         float base_speed = LINE_FOLLOW_BASE_SPEED_M_S;
         float speed_delta;
+        float spin_output;
+        float angle_speed_delta;
 
-        // 更新两轮实际速度
         motor_speed_update(&motor_A, encoder_irq_hits_A);
         motor_speed_update(&motor_B, encoder_irq_hits_B);
+        JY61P_UpdateRelativeAngle(&spin_pid);
 
-        // 读取灰度并计算巡线外环
-        speed_delta = huidu_pid_calculate(&huidu_pid);
+        switch (pid_state) {
+        case NO_PID:
+            last_speed_delta = 0.0f;
+            set_PWM_duty_cycle(0.0f, 1U);
+            set_PWM_duty_cycle(0.0f, 2U);
+            break;
 
-        if (huidu_pid.line_lost == 0U) {
-            last_speed_delta = speed_delta;
-        } else {
-            speed_delta = last_speed_delta;
-        }
+        case LINE_PID:
+            speed_delta = huidu_pid_calculate(&huidu_pid);
 
-        // 输出转换为两轮目标速度
-        motor_set_target_speed(base_speed + speed_delta, 1);
-        motor_set_target_speed(base_speed - speed_delta, 2);
+            if (huidu_pid.line_lost == 0U) {
+                last_speed_delta = speed_delta;
+            } else {
+                speed_delta = last_speed_delta;
+            }
 
-        // 两个速度内环计算并输出PWM
-        if (motor_A.pid_enabled != 0) {
-            motor_speed_pid_calculate(&motor_A);
-        }
+            motor_set_target_speed(base_speed + speed_delta, 1U);
+            motor_set_target_speed(base_speed - speed_delta, 2U);
 
-        if (motor_B.pid_enabled != 0) {
-            motor_speed_pid_calculate(&motor_B);
+            if (motor_A.pid_enabled != 0U) {
+                motor_speed_pid_calculate(&motor_A);
+            }
+            if (motor_B.pid_enabled != 0U) {
+                motor_speed_pid_calculate(&motor_B);
+            }
+            break;
+
+        case STRAIGHT_PID:
+            last_speed_delta = 0.0f;
+            motor_set_target_speed(base_speed, 1U);
+            motor_set_target_speed(base_speed, 2U);
+
+            if (motor_A.pid_enabled != 0U) {
+                motor_speed_pid_calculate(&motor_A);
+            }
+            if (motor_B.pid_enabled != 0U) {
+                motor_speed_pid_calculate(&motor_B);
+            }
+            break;
+
+        case SPIN_PID:
+            spin_output = spin_pid_calculate(&spin_pid);
+            set_PWM_duty_cycle(spin_output, 1U);
+            set_PWM_duty_cycle(-spin_output, 2U);
+            break;
+
+        case ANGLE_PID:
+            huidu_line_seen_update(&huidu_pid);
+            angle_speed_delta = angle_pid_calculate(&angle_pid);
+            motor_set_target_speed(base_speed + angle_speed_delta, 1U);
+            motor_set_target_speed(base_speed - angle_speed_delta, 2U);
+
+            if (motor_A.pid_enabled != 0U) {
+                motor_speed_pid_calculate(&motor_A);
+            }
+            if (motor_B.pid_enabled != 0U) {
+                motor_speed_pid_calculate(&motor_B);
+            }
+            break;
+
+        default:
+            set_PWM_duty_cycle(0.0f, 1U);
+            set_PWM_duty_cycle(0.0f, 2U);
+            break;
         }
         break;
     }
