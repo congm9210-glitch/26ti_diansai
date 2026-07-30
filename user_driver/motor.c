@@ -1,68 +1,69 @@
 #include "motor.h"
 #include "key.h"
-#include "delay.h"
 #include "HUIDU.h"
-#include "jy61p.h"
+#include "icm45686.h"
 
 #define PWMAB_PERIOD_COUNT 4000U//相当于ARR
 #define MOTOR_SPEED_SAMPLE_TIME_S 0.02f//近中段的周期
 #define MOTOR_SPEED_FILTER_LAST_WEIGHT 0.5f
 #define MOTOR_SPEED_FILTER_NOW_WEIGHT 0.5f//一节低通滤波
 
-#define MOTOR_PID_FULL_INTEGRAL_ERROR 0.03f
-#define MOTOR_PID_STOP_INTEGRAL_ERROR 0.08f
-#define LINE_FOLLOW_BASE_SPEED_M_S 0.25f
+#define MOTOR_PID_FULL_INTEGRAL_ERROR 0.04f
+#define MOTOR_PID_STOP_INTEGRAL_ERROR 0.14f
+#define LINE_FOLLOW_BASE_SPEED_M_S 0.32f
 #define MOTOR_PID_INTEGRAL_LIMIT 0.30f//变速积分的参数
 
-volatile PID_STATE pid_state = NO_PID;
 static void motor_pid_reset(MotorPID_t *motor);
+static float last_line_speed_delta = 0.0f;
 
 void start_car(void)
 {
     DL_GPIO_setPins(DC_MOTOR_STBY_PORT, DC_MOTOR_STBY_PIN);
     speed_pid_reset();
     huidu_pid_reset(&huidu_pid);
+    last_line_speed_delta = 0.0f;
 
     DL_GPIO_clearInterruptStatus(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN);
     DL_GPIO_clearInterruptStatus(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN);
+    DL_GPIO_enableInterrupt(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN);
+    DL_GPIO_enableInterrupt(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN);
     DL_Timer_clearInterruptStatus(MOTOR_PID_INST, DL_TIMER_INTERRUPT_LOAD_EVENT);
     NVIC_ClearPendingIRQ(MOTOR_PID_INST_INT_IRQN);
-    NVIC_ClearPendingIRQ(DC_MOTOR_GPIOB_INT_IRQN);
 
     DL_Timer_startCounter(PWMAB_INST);
     DL_Timer_startCounter(MOTOR_PID_INST);
-    NVIC_EnableIRQ(DC_MOTOR_GPIOB_INT_IRQN);
     NVIC_EnableIRQ(MOTOR_PID_INST_INT_IRQN);
 }
 void stop_xunji(void)
 {
     NVIC_DisableIRQ(MOTOR_PID_INST_INT_IRQN);
-    NVIC_DisableIRQ(DC_MOTOR_GPIOB_INT_IRQN);
+    DL_GPIO_disableInterrupt(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN);
+    DL_GPIO_disableInterrupt(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN);
     DL_Timer_stopCounter(MOTOR_PID_INST);
     speed_pid_reset();
     huidu_pid_reset(&huidu_pid);
+    last_line_speed_delta = 0.0f;
     DL_GPIO_clearPins(DC_MOTOR_STBY_PORT, DC_MOTOR_STBY_PIN);
 
     DL_GPIO_clearInterruptStatus(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN);
     DL_GPIO_clearInterruptStatus(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN);
     DL_Timer_clearInterruptStatus(MOTOR_PID_INST, DL_TIMER_INTERRUPT_LOAD_EVENT);
     NVIC_ClearPendingIRQ(MOTOR_PID_INST_INT_IRQN);
-    NVIC_ClearPendingIRQ(DC_MOTOR_GPIOB_INT_IRQN);
 }
 
 void encoder_init(void)
 {
-       DL_GPIO_initDigitalInputFeatures(DC_MOTOR_AA_IOMUX,
-        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
+    DL_GPIO_initDigitalInputFeatures(DC_MOTOR_AA_IOMUX,
+        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_NONE,
         DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
     DL_GPIO_initDigitalInputFeatures(DC_MOTOR_AB_IOMUX,
-        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
+        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_NONE,
         DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
     DL_GPIO_initDigitalInputFeatures(DC_MOTOR_BA_IOMUX,
-        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
+        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_NONE,
         DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
     DL_GPIO_initDigitalInputFeatures(DC_MOTOR_BB_IOMUX,
-        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_PULL_DOWN,
+        DL_GPIO_INVERSION_DISABLE, DL_GPIO_RESISTOR_NONE,
         DL_GPIO_HYSTERESIS_ENABLE, DL_GPIO_WAKEUP_DISABLE);
     //加上滤波器，防止抖动
     DL_GPIO_setUpperPinsInputFilter(GPIOA,
@@ -77,15 +78,15 @@ void encoder_init(void)
 }
 MotorPID_t motor_A = {
     .motor_id = 1U,
-    .kp = 200.0f,
-    .ki = 1000.0f,
+    .kp = 300.0f,
+    .ki = 1200.0f,
     .kd = 0.0f
 };
 
 MotorPID_t motor_B = {
     .motor_id = 2U,
-    .kp = 200.0f,
-    .ki = 1000.0f,
+    .kp = 300.0f,
+    .ki = 1200.0f,
     .kd = 0.0f
 };
 
@@ -116,15 +117,15 @@ void set_PWM_duty_cycle(float duty_cycle, uint8_t motor_id) {
     if (duty_cycle < 0.0f) {
         duty_cycle = -duty_cycle;
         if (motor_id == 1U) {
-            motor_set_direction(1U, 1U);
-        } else {
-            motor_set_direction(0U, 2U);
-        }
-    } else {
-        if (motor_id == 1U) {
             motor_set_direction(0U, 1U);
         } else {
             motor_set_direction(1U, 2U);
+        }
+    } else {
+        if (motor_id == 1U) {
+            motor_set_direction(1U, 1U);
+        } else {
+            motor_set_direction(0U, 2U);
         }
     }
 
@@ -142,13 +143,11 @@ void motor_init(uint8_t motor_id) {
     DL_GPIO_setPins(DC_MOTOR_STBY_PORT, DC_MOTOR_STBY_PIN);
     if(motor_id == 1) {
         DL_Timer_startCounter(PWMAB_INST);
-        motor_set_direction(0, motor_id);
         set_PWM_duty_cycle(0, motor_id); // Start with 0% duty cycle
     }
     else if(motor_id == 2) {
         // Initialize for motor 2 if needed
         DL_Timer_startCounter(PWMAB_INST);
-        motor_set_direction(1, motor_id);
         set_PWM_duty_cycle(0, motor_id); // Start with 0% duty cycle
     }
     speed_pid_reset();
@@ -214,8 +213,10 @@ static void motor_speed_update(MotorPID_t *motor, uint32_t encoder_count)
     uint32_t delta_count = encoder_count - motor->last_encoder_count;
 
     motor->last_encoder_count = encoder_count;
-    motor->speed_raw = (((float) delta_count / encoder_cpr) * PI *
-        wheel_diameter) / MOTOR_SPEED_SAMPLE_TIME_S;
+    motor->speed_raw =
+        (((float) delta_count / MOTOR_ENCODER_COUNTS_PER_WHEEL_REV) * PI *
+            MOTOR_WHEEL_DIAMETER_M) /
+        MOTOR_SPEED_SAMPLE_TIME_S;
     motor->speed = motor->speed * MOTOR_SPEED_FILTER_LAST_WEIGHT +
         motor->speed_raw * MOTOR_SPEED_FILTER_NOW_WEIGHT;
 }
@@ -264,83 +265,31 @@ static void motor_speed_pid_calculate(MotorPID_t *motor)
 
 void MOTOR_PID_INST_IRQHandler(void)
 {
-    static float last_speed_delta = 0.0f;
-
     switch (DL_Timer_getPendingInterrupt(MOTOR_PID_INST)) {
     case DL_TIMER_IIDX_LOAD: {
         float base_speed = LINE_FOLLOW_BASE_SPEED_M_S;
-        float speed_delta;
-        float spin_output;
-        float angle_speed_delta;
+        float speed_delta = 0;
+
+        ICM45686_UpdateYaw(MOTOR_SPEED_SAMPLE_TIME_S);
 
         motor_speed_update(&motor_A, encoder_irq_hits_A);
         motor_speed_update(&motor_B, encoder_irq_hits_B);
-        JY61P_UpdateRelativeAngle(&spin_pid);
 
-        switch (pid_state) {
-        case NO_PID:
-            last_speed_delta = 0.0f;
-            set_PWM_duty_cycle(0.0f, 1U);
-            set_PWM_duty_cycle(0.0f, 2U);
-            break;
+        speed_delta = huidu_pid_calculate(&huidu_pid);
+        if (huidu_pid.line_lost == 0U) {
+            last_line_speed_delta = speed_delta;
+        } else {
+            speed_delta = last_line_speed_delta;
+        }
 
-        case LINE_PID:
-            speed_delta = huidu_pid_calculate(&huidu_pid);
+        motor_set_target_speed(base_speed + speed_delta, 1U);
+        motor_set_target_speed(base_speed - speed_delta, 2U);
 
-            if (huidu_pid.line_lost == 0U) {
-                last_speed_delta = speed_delta;
-            } else {
-                speed_delta = last_speed_delta;
-            }
-
-            motor_set_target_speed(base_speed + speed_delta, 1U);
-            motor_set_target_speed(base_speed - speed_delta, 2U);
-
-            if (motor_A.pid_enabled != 0U) {
-                motor_speed_pid_calculate(&motor_A);
-            }
-            if (motor_B.pid_enabled != 0U) {
-                motor_speed_pid_calculate(&motor_B);
-            }
-            break;
-
-        case STRAIGHT_PID:
-            last_speed_delta = 0.0f;
-            motor_set_target_speed(base_speed, 1U);
-            motor_set_target_speed(base_speed, 2U);
-
-            if (motor_A.pid_enabled != 0U) {
-                motor_speed_pid_calculate(&motor_A);
-            }
-            if (motor_B.pid_enabled != 0U) {
-                motor_speed_pid_calculate(&motor_B);
-            }
-            break;
-
-        case SPIN_PID:
-            spin_output = spin_pid_calculate(&spin_pid);
-            set_PWM_duty_cycle(spin_output, 1U);
-            set_PWM_duty_cycle(-spin_output, 2U);
-            break;
-
-        case ANGLE_PID:
-            huidu_line_seen_update(&huidu_pid);
-            angle_speed_delta = angle_pid_calculate(&angle_pid);
-            motor_set_target_speed(base_speed + angle_speed_delta, 1U);
-            motor_set_target_speed(base_speed - angle_speed_delta, 2U);
-
-            if (motor_A.pid_enabled != 0U) {
-                motor_speed_pid_calculate(&motor_A);
-            }
-            if (motor_B.pid_enabled != 0U) {
-                motor_speed_pid_calculate(&motor_B);
-            }
-            break;
-
-        default:
-            set_PWM_duty_cycle(0.0f, 1U);
-            set_PWM_duty_cycle(0.0f, 2U);
-            break;
+        if (motor_A.pid_enabled != 0U) {
+            motor_speed_pid_calculate(&motor_A);
+        }
+        if (motor_B.pid_enabled != 0U) {
+            motor_speed_pid_calculate(&motor_B);
         }
         break;
     }

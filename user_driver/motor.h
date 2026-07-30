@@ -2,9 +2,18 @@
 #define MOTOR_H
 
 #include "ti_msp_dl_config.h"
-#define PI 3.1415926f
-#define encoder_cpr 260U
-#define wheel_diameter 0.048f
+
+#define PI                                  3.1415926f
+
+/* MG513XP28: 13 Hall pulses/rev, 28:1 gearbox, A-phase rising edge only. */
+#define MOTOR_ENCODER_PULSES_PER_REV        13U
+#define MOTOR_GEAR_RATIO                    28U
+#define MOTOR_ENCODER_EDGE_MULTIPLIER       1U
+#define MOTOR_ENCODER_COUNTS_PER_WHEEL_REV  \
+    (MOTOR_ENCODER_PULSES_PER_REV * MOTOR_GEAR_RATIO * \
+        MOTOR_ENCODER_EDGE_MULTIPLIER)
+
+#define MOTOR_WHEEL_DIAMETER_M              0.065f
 
 typedef struct {
     uint8_t motor_id;
@@ -24,18 +33,9 @@ typedef struct {
     volatile float ki;
     volatile float kd;
 } MotorPID_t;
-typedef enum
-{
-    NO_PID,
-    STRAIGHT_PID,
-    LINE_PID,
-    SPIN_PID,
-    ANGLE_PID
-}PID_STATE;
 
 extern MotorPID_t motor_A;
 extern MotorPID_t motor_B;
-extern volatile PID_STATE pid_state;
 
 void set_PWM_duty_cycle(float duty_cycle, uint8_t motor_id);
 void motor_init(uint8_t motor_id);  

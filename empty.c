@@ -36,94 +36,45 @@
 #include "key.h"
 #include "menu.h"
 #include "motor.h"
-#include "jy61p.h"
-
-static void OLED_ShowYaw(void)
-{
-    int16_t yaw_raw = jy61p_yaw_raw;
-    int32_t yaw_x100 = ((int32_t)yaw_raw * 18000L) / 32768L;
-    uint32_t yaw_abs;
-    uint8_t sign;
-
-    if (yaw_x100 < 0) {
-        sign = '-';
-        yaw_abs = (uint32_t)(-yaw_x100);
-    } else {
-        sign = '+';
-        yaw_abs = (uint32_t)yaw_x100;
-    }
-
-    OLED_ShowString(0, 0, (u8 *)"YAW:", 16);
-    OLED_ShowChar(32, 0, sign, 16);
-    OLED_ShowNum(40, 0, yaw_abs / 100U, 3, 16);
-    OLED_ShowChar(64, 0, '.', 16);
-    OLED_ShowNum(72, 0, yaw_abs % 100U, 2, 16);
-    OLED_Refresh();
-}
-
-static void menu_yaw_debug(void)
-{
-    key_reset();
-    OLED_Clear();
-
-    while (1) {
-        if (Key3 != 0) {
-            Key3 = 0;
-            return;
-        }
-
-        OLED_ShowYaw();
-        delay_ms(100U);
-    }
-}
+#include "icm45686.h"
 
 int main(void)
-              {
+     {
     int8_t menu;
+    uint8_t icm_ok;
 
     SYSCFG_DL_init();
+    icm_ok = ICM45686_Init();
     key_init();
     encoder_init();
     motor_init(1);
     motor_init(2);
     stop_xunji();
-    NVIC_SetPriority(DC_MOTOR_GPIOB_INT_IRQN, 0U);
     //设置中断优先级 编码器的中断优先级高于按键的
     NVIC_SetPriority(GPIO_MULTIPLE_GPIOA_INT_IRQN, 0U);//按键和编码器的中断优先级
     NVIC_SetPriority(MOTOR_PID_INST_INT_IRQN, 1U);//速度环的中断优先级
+    NVIC_SetPriority(UART_0_INST_INT_IRQN, 2U);
     //使能中断
+    NVIC_EnableIRQ(GPIO_MULTIPLE_GPIOA_INT_IRQN);
     NVIC_ClearPendingIRQ(UART_0_INST_INT_IRQN);
     NVIC_EnableIRQ(UART_0_INST_INT_IRQN);
-    NVIC_EnableIRQ(GPIO_MULTIPLE_GPIOA_INT_IRQN);
 
     OLED_Init();
     OLED_ColorTurn(0);
     OLED_DisplayTurn(0);
     OLED_Clear();
-    OLED_ShowString(0, 0, (u8 *) "Hello!", 16);
+    if (icm_ok != 0U) {
+        OLED_ShowString(0, 0, (u8 *) "ICM45686 OK", 16);
+    } else {
+        OLED_ShowString(0, 0, (u8 *) "ICM FAIL", 16);
+        OLED_ShowString(0, 16, (u8 *) "WHO:", 16);
+        OLED_ShowNum(40, 16, icm45686_who_am_i, 3, 16);
+    }
     OLED_Refresh();
     delay_ms(500U);
+
     while (1) {
         menu = menu1();
-        switch (menu) {
-        case 1:
-            menu_first_question();
-            break;
-
-        case 2:
-            menu_second_question();
-            break;
-
-        case 3:
-            menu_yaw_debug();
-            break;
-
-        default:
-            OLED_Clear();
-            OLED_ShowString(0, 0, (u8 *) "NOT READY", 16);
-            OLED_Refresh();
-            delay_ms(500U);
-            break;
-        }
+        menu_mode((uint8_t) menu);
     }
 }

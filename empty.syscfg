@@ -45,9 +45,11 @@ mux8.inputSelect = "HSCLKMUX_SYSPLL0";
 const mux12       = system.clockTree["SYSPLLMUX"];
 mux12.inputSelect = "zSYSPLLMUX_HFCLK";
 
-const pinFunction4     = system.clockTree["HFXT"];
-pinFunction4.inputFreq = 40;
-pinFunction4.enable    = true;
+const pinFunction4        = system.clockTree["HFXT"];
+pinFunction4.inputFreq    = 40;
+pinFunction4.enable       = true;
+pinFunction4.HFCLKMonitor = true;
+pinFunction4.HFXTStartup  = 10;
 
 GPIO1.$name                              = "KEY";
 GPIO1.associatedPins.create(3);
@@ -140,9 +142,11 @@ GPIO3.associatedPins[7].direction        = "INPUT";
 GPIO3.associatedPins[7].internalResistor = "PULL_DOWN";
 GPIO3.associatedPins[7].pin.$assign      = "PA17";
 
-GPIO4.$name                         = "BUZ";
-GPIO4.associatedPins[0].$name       = "buzzer";
-GPIO4.associatedPins[0].pin.$assign = "PB7";
+GPIO4.$name                              = "BUZ";
+GPIO4.associatedPins[0].$name            = "buzzer";
+GPIO4.associatedPins[0].internalResistor = "PULL_UP";
+GPIO4.associatedPins[0].initialValue     = "SET";
+GPIO4.associatedPins[0].pin.$assign      = "PB7";
 
 I2C1.$name                             = "OLED";
 I2C1.advDigitalGlitchFilter            = "CLOCKS_1";
@@ -187,6 +191,9 @@ PWM1.ccp1PinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric5";
 
 SPI1.$name                              = "ICM";
 SPI1.chipSelect                         = ["1"];
+SPI1.polarity                           = "1";
+SPI1.phase                              = "1";
+SPI1.targetBitRate                      = 1000000;
 SPI1.sclkPinConfig.direction            = scripting.forceWrite("OUTPUT");
 SPI1.sclkPinConfig.onlyInternalResistor = scripting.forceWrite(false);
 SPI1.sclkPinConfig.passedPeripheralType = scripting.forceWrite("Digital");
@@ -222,8 +229,8 @@ TIMER1.interrupts        = ["LOAD"];
 TIMER1.interruptPriority = "1";
 
 UART1.$name                    = "UART_0";
+UART1.targetBaudRate           = 115200;
 UART1.enabledInterrupts        = ["RX"];
-UART1.interruptPriority        = "0";
 UART1.peripheral.rxPin.$assign = "PA31";
 UART1.peripheral.txPin.$assign = "PA28";
 UART1.txPinConfig.$name        = "ti_driverlib_gpio_GPIOPinGeneric2";

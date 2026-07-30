@@ -10,6 +10,7 @@ extern volatile int32_t encoder_count_A;
 extern volatile int32_t encoder_count_B;
 extern volatile uint32_t encoder_irq_hits_A;
 extern volatile uint32_t encoder_irq_hits_B;
+extern volatile uint32_t system_ms;
 
 
 void key_init(void);

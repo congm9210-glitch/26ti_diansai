@@ -95,64 +95,57 @@ void SysTick_Handler(void)
 
 void GROUP1_IRQHandler(void)
 {
-    switch (DL_GPIO_getPendingInterrupt(GPIOA)) {
-    case KEY_key1_IIDX:
+    uint32_t gpio_a_status = DL_GPIO_getEnabledInterruptStatus(GPIOA,
+        KEY_key1_PIN | KEY_key2_PIN | KEY_key3_PIN | DC_MOTOR_AA_PIN);
+    uint32_t gpio_b_status = DL_GPIO_getEnabledInterruptStatus(
+        GPIOB, DC_MOTOR_BA_PIN);
+
+    DL_GPIO_clearInterruptStatus(GPIOA, gpio_a_status);
+    DL_GPIO_clearInterruptStatus(GPIOB, gpio_b_status);
+
+    if ((gpio_a_status & KEY_key1_PIN) != 0U) {
         if (key1_debounce.armed != 0U) {
             key1_debounce.armed = 0U;
             key1_debounce.release_ms = 0U;
             Key1 = 1;
         }
-        break;
+    }
 
-    case KEY_key2_IIDX:
+    if ((gpio_a_status & KEY_key2_PIN) != 0U) {
         if (key2_debounce.armed != 0U) {
             key2_debounce.armed = 0U;
             key2_debounce.release_ms = 0U;
             Key2 = 1;
         }
-        break;
+    }
 
-    case KEY_key3_IIDX:
+    if ((gpio_a_status & KEY_key3_PIN) != 0U) {
         if (key3_debounce.armed != 0U) {
             key3_debounce.armed = 0U;
             key3_debounce.release_ms = 0U;
             Key3 = 1;
         }
-        break;
-
-    case DC_MOTOR_AA_IIDX:
-        if ((DL_GPIO_readPins(DC_MOTOR_AA_PORT, DC_MOTOR_AA_PIN) &
-                DC_MOTOR_AA_PIN) != 0) {
-            encoder_irq_hits_A++;
-
-            if ((DL_GPIO_readPins(DC_MOTOR_AB_PORT, DC_MOTOR_AB_PIN) &
-                    DC_MOTOR_AB_PIN) != 0) {
-                encoder_count_A++;
-            } else {
-                encoder_count_A--;
-            }
-        }
-        break;
-    default:
-        break;
     }
 
-    switch (DL_GPIO_getPendingInterrupt(GPIOB)) {
-    case DC_MOTOR_BA_IIDX:
-        if ((DL_GPIO_readPins(DC_MOTOR_BA_PORT, DC_MOTOR_BA_PIN) &
-                DC_MOTOR_BA_PIN) != 0) {
-            encoder_irq_hits_B++;
+    if ((gpio_a_status & DC_MOTOR_AA_PIN) != 0U) {
+        encoder_irq_hits_A++;
 
-            if ((DL_GPIO_readPins(DC_MOTOR_BB_PORT, DC_MOTOR_BB_PIN) &
-                    DC_MOTOR_BB_PIN) != 0) {
-                encoder_count_B++;
-            } else {
-                encoder_count_B--;
-            }
+        if ((DL_GPIO_readPins(DC_MOTOR_AB_PORT, DC_MOTOR_AB_PIN) &
+                DC_MOTOR_AB_PIN) != 0U) {
+            encoder_count_A++;
+        } else {
+            encoder_count_A--;
         }
-        break;
+    }
 
-    default:
-        break;
+    if ((gpio_b_status & DC_MOTOR_BA_PIN) != 0U) {
+        encoder_irq_hits_B++;
+
+        if ((DL_GPIO_readPins(DC_MOTOR_BB_PORT, DC_MOTOR_BB_PIN) &
+                DC_MOTOR_BB_PIN) != 0U) {
+            encoder_count_B++;
+        } else {
+            encoder_count_B--;
+        }
     }
 }
